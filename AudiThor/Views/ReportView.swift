@@ -127,7 +127,8 @@ struct ReportHeader: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(spacing: 16) {
+            RiskGauge(score: scan.riskScore)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Text(scan.displayName).font(.title.weight(.semibold)).lineLimit(1).truncationMode(.middle)
@@ -172,8 +173,7 @@ struct DashboardView: View {
     var body: some View {
         // The chart is dropped when the window is too narrow; the tiles carry the same totals.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 20) {
-                RiskGauge(score: scan.riskScore)
+            HStack(alignment: .top, spacing: 20) {
                 tiles
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -185,15 +185,13 @@ struct DashboardView: View {
                 }
                 .frame(minWidth: 230, idealWidth: 230, maxWidth: 400)
             }
-            HStack(spacing: 20) {
-                RiskGauge(score: scan.riskScore)
-                VStack(alignment: .leading, spacing: 10) {
-                    tiles
-                    categoryMenu
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                tiles
+                categoryMenu
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
     }
 
     private var tiles: some View {
@@ -232,13 +230,15 @@ struct DashboardView: View {
                     Text(area.category.shortTitle).font(.caption2).foregroundStyle(.secondary)
                         .gridColumnAlignment(.trailing)
                     GeometryReader { g in
-                        HStack(spacing: 0) {
-                            ForEach(area.counts, id: \.severity) { item in
-                                Rectangle().fill(item.severity.color)
-                                    .frame(width: g.size.width * CGFloat(item.count) / longest)
+                        // No gaps: each capsule runs from the leading edge to the end of its segment, with
+                        // earlier ones on top, so every segment keeps a rounded end over the next one.
+                        ZStack(alignment: .leading) {
+                            ForEach(Array(area.counts.enumerated()).reversed(), id: \.element.severity) { i, item in
+                                let end = area.counts[...i].reduce(0) { $0 + $1.count }
+                                Capsule().fill(item.severity.color)
+                                    .frame(width: g.size.width * CGFloat(end) / longest)
                             }
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 2))
                         .frame(maxHeight: .infinity)
                     }
                     .frame(height: 8)

@@ -142,19 +142,22 @@ struct RiskGauge: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 12)
+            Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 9)
             Circle()
                 .trim(from: 0, to: CGFloat(score) / 100)
                 .stroke(AngularGradient(colors: [.green, .yellow, .orange, .red], center: .center,
                                         startAngle: .degrees(0), endAngle: .degrees(360 * Double(max(score, 1)) / 100)),
-                        style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                        style: StrokeStyle(lineWidth: 9, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
-                Text("\(score)").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("\(score)").font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
                 Text(ScanResult.riskLabel(for: score)).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .frame(width: 120, height: 120)
+        // The stroke is centred on the circle, so inset by half of it to stay inside the frame.
+        .padding(4.5)
+        // Matches the height of the report header's text column.
+        .frame(width: 92, height: 92)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Overall risk \(score) of 100, \(ScanResult.riskLabel(for: score))")
     }
