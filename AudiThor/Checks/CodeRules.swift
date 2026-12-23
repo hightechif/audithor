@@ -20,6 +20,10 @@ enum CodeRules {
         "SafetyNet", "PlayIntegrity", "IntegrityManager",
     ] + PermissionUsage.allTokens
 
+    static let cleartextURL = rx("[\"'>]http://[^\"'<\\s]{4,}")
+    /// XML namespaces, documentation and local addresses.
+    static let benignCleartextURL = rx("http://(schemas\\.android\\.com|www\\.w3\\.org|ns\\.adobe\\.com|xml\\.org|xmlpull\\.org|apache\\.org|www\\.apache\\.org|localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2|json-schema\\.org|purl\\.org|schemas\\.xmlsoap\\.org|www\\.example\\.com|example\\.com|java\\.sun\\.com|xmlns\\.)")
+
     static func all() -> [CodeRule] {
         crypto + storage + network + logging + webview + secrets
     }
@@ -191,8 +195,7 @@ enum CodeRules {
             mastg: "MASTG-TEST-0019 (Testing Data Encryption on the Network)", cwe: "CWE-319",
             remediation: "Use HTTPS for every endpoint and disable cleartext traffic in the Network Security Configuration.",
             kinds: everything, prefilter: ["http://"],
-            matcher: .line(rx("[\"'>]http://[^\"'<\\s]{4,}"),
-                           exclude: rx("http://(schemas\\.android\\.com|www\\.w3\\.org|ns\\.adobe\\.com|xml\\.org|xmlpull\\.org|apache\\.org|www\\.apache\\.org|localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2|json-schema\\.org|purl\\.org|schemas\\.xmlsoap\\.org|www\\.example\\.com|example\\.com|java\\.sun\\.com|xmlns\\.)"))),
+            matcher: .line(cleartextURL, exclude: benignCleartextURL)),
     ]
 
     // MARK: Logging (MASVS-STORAGE-2)
@@ -280,7 +283,7 @@ enum CodeRules {
         ("Basic-auth credentials in URL", "[a-z]+://[^/\\s:@\"]{3,}:[^/\\s:@\"]{3,}@[^\\s\"]+"),
     ]
 
-    private static let secretRegex: NSRegularExpression =
+    static let secretRegex: NSRegularExpression =
         rx(secretPatterns.map { "(?:\($0.1))" }.joined(separator: "|"))
 
     /// Assignments of credential-like names to string literals (Java fields / XML string resources).
@@ -307,17 +310,7 @@ enum CodeRules {
             mastg: "MASTG-TEST-0001 (Testing Local Storage for Sensitive Data)", cwe: "CWE-798",
             remediation: "Verify whether the value is a real secret. If so, remove it from the app, rotate it, and fetch short-lived credentials from your backend at runtime.",
             kinds: [.java, .xml, .asset], prefilter: [],
-            matcher: .file({ _, lines in
-                var out: [RuleHit] = []
-                for (i, l) in lines.enumerated() {
-                    let s = String(l)
-                    for value in s.allGroups(genericSecretRegex.pattern, options: [.caseInsensitive])
-                    where Entropy.shannon(value) >= 3.5 && !looksBenign(value) {
-                        out.append(RuleHit(line: i + 1, snippet: s)); break
-                    }
-                }
-                return out
-            }),
+            matcher: .file({ _, lines in genericSecretHits(lines) }),
             masksSecrets: true),
         CodeRule(
             id: "STORAGE_HIGH_ENTROPY_STRING", title: "High-entropy string literals",
@@ -340,6 +333,35 @@ enum CodeRules {
     ]
 
     // MARK: Helpers
+
+    static func genericSecretHits(_ lines: [Substring]) -> [RuleHit] {
+        var out: [RuleHit] = []
+        for (i, l) in lines.enumerated() {
+            let s = String(l)
+            for value in s.allGroups(genericSecretRegex.pattern, options: [.caseInsensitive])
+            where Entropy.shannon(value) >= 3.5 && !looksBenign(value) {
+                out.append(RuleHit(line: i + 1, snippet: s)); break
+            }
+        }
+        return out
+    }
+
+    /// Masks known token formats and values with credential-like names anywhere in a line.
+    static func maskKnownSecrets(_ s: String) -> String {
+        var ranges = secretRegex.matches(in: s, range: NSRange(s.startIndex..., in: s)).map(\.range)
+        ranges += genericSecretRegex.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { $0.range(at: 1) }
+        var out = s
+        var end = Int.max
+        for r in ranges.sorted(by: { $0.location > $1.location }) where r.location + r.length <= end {
+            guard let range = Range(r, in: s) else { continue }
+            let value = String(s[range])
+            // A PEM header isn't secret, and plain words ("password: string") aren't values.
+            if value.contains("PRIVATE KEY") || looksBenign(value) || Entropy.shannon(value) < 3 { continue }
+            out = (out as NSString).replacingCharacters(in: r, with: SecretMasker.mask(value))
+            end = r.location
+        }
+        return out
+    }
 
     static func multilineHits(_ content: String, _ re: NSRegularExpression) -> [RuleHit] {
         let ns = content as NSString

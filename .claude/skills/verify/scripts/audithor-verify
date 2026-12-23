@@ -23,7 +23,7 @@ usage: audithor-verify <command> [args]
   new-run                     create an isolated run; prints `export AUDITHOR_RUN_ID=...`
   build                       build the Debug app (xcodebuild), print binary path
   doctor                      read-only health check of the build, tools, and this run
-  scan <apk> <name> [args…]   headless scan; saves report + stdout/stderr/exit as evidence
+  scan <file> <name> [args…]  headless scan; saves report + stdout/stderr/exit as evidence
                               <name> is the evidence prefix; extra args go to the CLI
                               (e.g. --out-format pdf, --fail-on high, --save, --cve local)
   assert-rules <name> RULE…   require these rule IDs in evidence <name>.json
@@ -63,6 +63,15 @@ doctor)
     [ -n "$root" ] && [ -d "$root/build-tools" ] || continue
     for v in $(ls -r "$root/build-tools"); do search="$search:$root/build-tools/$v"; done
   done
+  # iOS tools: the app skips the /usr/bin stubs, which open an install dialog when Xcode is missing.
+  ios=""
+  for d in "${DEVELOPER_DIR:-}" "$(readlink /var/db/xcode_select_link || true)" /Applications/Xcode.app/Contents/Developer /Library/Developer/CommandLineTools; do
+    [ -n "$d" ] && ios="$ios$d/Toolchains/XcodeDefault.xctoolchain/usr/bin:$d/usr/bin:"
+  done
+  for t in otool nm strings lipo; do
+    p="$(PATH="$ios" command -v $t || true)"
+    if [ -n "$p" ]; then echo "OK     $t (required, iOS): $p"; else echo "FAIL   $t (required, iOS) missing — xcode-select --install"; ok=0; fi
+  done
   for t in java apktool unzip jadx apksigner aapt2; do
     p="$(PATH="$search:$PATH" command -v $t || true)"
     case $t in java|apktool|unzip) req=required;; *) req=optional;; esac
@@ -71,6 +80,9 @@ doctor)
     else echo "WARN   $t (optional) missing — related checks degrade"; fi
   done
   [ -f "$REPO/TestFixtures/vulnapp.apk" ] && echo "OK     fixture: TestFixtures/vulnapp.apk" || { echo "FAIL   fixture missing — run Scripts/build-fixture.sh"; ok=0; }
+  for f in VulnApp.xcarchive VulnApp.ipa VulnApp-appstore.ipa VulnKit.xcframework; do
+    [ -e "$REPO/TestFixtures/$f" ] && echo "OK     fixture: TestFixtures/$f" || { echo "FAIL   $f missing — run Scripts/build-ios-fixture.sh"; ok=0; }
+  done
   if [ -n "$RUN_ID" ]; then
     [ -d "$(run_home)" ] && echo "OK     run $RUN_ID home: $(run_home)" || { echo "FAIL   run home missing: $(run_home)"; ok=0; }
     pidf="$RUNS_ROOT/$RUN_ID/gui.pid"
@@ -81,8 +93,8 @@ doctor)
   [ $ok = 1 ] && echo "DOCTOR OK" || { echo "DOCTOR FAIL"; exit 1; }
   ;;
 scan)
-  need_run; apk="${1:-}"; name="${2:-}"; shift 2 || die "usage: scan <apk> <name> [args]"
-  [ -f "$apk" ] || die "no such apk: $apk"
+  need_run; apk="${1:-}"; name="${2:-}"; shift 2 || die "usage: scan <file> <name> [args]"
+  [ -e "$apk" ] || die "no such input: $apk"
   fmt=json; extra=()
   while [ $# -gt 0 ]; do
     if [ "$1" = "--out-format" ]; then fmt="$2"; shift 2; else extra+=("$1"); shift; fi

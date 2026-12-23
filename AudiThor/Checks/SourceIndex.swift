@@ -2,6 +2,8 @@ import Foundation
 
 enum SourceKind: String, Sendable {
     case java, smali, xml, asset
+    /// Text extracted from a Mach-O binary, one quoted string per line.
+    case binaryStrings
 }
 
 struct SourceFile: Sendable {
@@ -11,9 +13,11 @@ struct SourceFile: Sendable {
     /// Package-style path (`com/foo/Bar.java`) for code files.
     let packagePath: String?
     let isThirdParty: Bool
+    /// False for text AudiThor generated, whose line numbers mean nothing to the reader.
+    var hasLineNumbers = true
 }
 
-/// Inventory of text files produced by apktool/jadx that the rule engine scans.
+/// Inventory of the text files that the rule engine scans.
 struct SourceIndex: Sendable {
     let files: [SourceFile]
     let hasJavaSources: Bool

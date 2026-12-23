@@ -2,7 +2,7 @@ import Foundation
 
 /// Headless mode for CI pipelines:
 ///
-///     AudiThor.app/Contents/MacOS/AudiThor --scan app.apk --out report.json \
+///     AudiThor.app/Contents/MacOS/AudiThor --scan app.apk|app.ipa|App.xcarchive|SDK.xcframework --out report.json \
 ///         [--format json|html|pdf] [--fail-on high] [--cve off|local|online] [--no-jadx] [--save]
 ///
 /// Exit codes: 0 = OK, 1 = error, 2 = findings at or above `--fail-on` severity.

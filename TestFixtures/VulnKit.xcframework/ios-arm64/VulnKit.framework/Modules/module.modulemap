@@ -1,0 +1,4 @@
+framework module VulnKit {
+    umbrella header "VulnKit.h"
+    export *
+}

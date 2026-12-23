@@ -5,3 +5,4 @@ xcuserdata/
 .DS_Store
 TestFixtures/vulnapp-src/build/
 TestFixtures/*.keystore
+testing/

@@ -17,9 +17,12 @@ struct AudiThorApp: App {
         }
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Open APK…") { model.chooseAndScan() }
+                Button("Open Android App…") { model.chooseAndScan(.android) }
                     .keyboardShortcut("o")
-                    .disabled(model.run != nil)
+                    .disabled(model.run != nil || model.tools == nil)
+                Button("Open iOS Build…") { model.chooseAndScan(.ios) }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .disabled(model.run != nil || model.tools == nil)
             }
             CommandGroup(after: .newItem) {
                 Button("Compare Scans") { model.selection = .compare }

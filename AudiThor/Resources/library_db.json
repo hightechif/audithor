@@ -9,7 +9,10 @@
     { "coordinate": "com.google.firebase:firebase-common", "minimumRecommended": "20.0.0", "note": "legacy Firebase SDK line" },
     { "coordinate": "com.google.android.gms:play-services-basement", "minimumRecommended": "18.0.0", "note": "legacy Play Services line" },
     { "coordinate": "org.jetbrains.kotlin:kotlin-stdlib", "minimumRecommended": "1.9.0", "note": "outdated Kotlin runtime" },
-    { "coordinate": "com.squareup.okio:okio", "minimumRecommended": "3.4.0", "note": "GzipSource fix (CVE-2023-3635)" }
+    { "coordinate": "com.squareup.okio:okio", "minimumRecommended": "3.4.0", "note": "GzipSource fix (CVE-2023-3635)" },
+    { "coordinate": "ios:AFNetworking", "minimumRecommended": "4.0.1", "note": "AFNetworking is no longer maintained; move to URLSession or Alamofire" },
+    { "coordinate": "ios:Alamofire", "minimumRecommended": "5.0.0", "note": "Alamofire 4 no longer gets fixes" },
+    { "coordinate": "ios:SSZipArchive", "minimumRecommended": "2.5.4", "note": "symlink path traversal fix (CVE-2022-36943)" }
   ],
   "vulnerabilities": [
     { "coordinate": "com.squareup.okhttp3:okhttp", "id": "CVE-2021-0341", "fixed": "4.9.2", "severity": "high",
@@ -27,6 +30,14 @@
     { "coordinate": "org.bouncycastle:bcprov", "id": "CVE-2020-28052", "introduced": "1.65", "fixed": "1.67", "severity": "high",
       "summary": "OpenBSDBCrypt.checkPassword logic flaw allows bypassing bcrypt password verification." },
     { "coordinate": "com.squareup.okio:okio", "id": "CVE-2023-3635", "introduced": "2.0.0", "fixed": "3.4.0", "severity": "medium",
-      "summary": "GzipSource does not handle exceptions on malformed gzip buffers, which may lead to denial of service." }
+      "summary": "GzipSource does not handle exceptions on malformed gzip buffers, which may lead to denial of service." },
+    { "coordinate": "ios:AFNetworking", "id": "CVE-2015-3996", "fixed": "2.5.3", "severity": "high",
+      "summary": "The default security policy doesn't check that the server's hostname matches its certificate, so any valid certificate can be used to intercept traffic." },
+    { "coordinate": "ios:SSZipArchive", "id": "CVE-2022-36943", "fixed": "2.5.4", "severity": "high",
+      "summary": "Symlinks in a malicious ZIP aren't checked, so extracting it can overwrite files outside the target folder." },
+    { "coordinate": "ios:Starscream", "id": "CVE-2017-7192", "fixed": "2.0.4", "severity": "high",
+      "summary": "Incorrect tracking of certificate validation lets an attacker bypass SSL pinning." },
+    { "coordinate": "ios:libwebp", "id": "CVE-2023-4863", "fixed": "1.3.2", "severity": "critical",
+      "summary": "A crafted WebP image can cause a heap buffer overflow, which may lead to code execution." }
   ]
 }

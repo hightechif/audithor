@@ -4,7 +4,7 @@ A user picks a baseline scan and a comparison scan, typically two releases of th
 
 ## Sub-features
 
-- `compare-open`: the Compare Scans screen opens from the sidebar or with ⇧⌘D, and preselects the newest scan plus the previous scan of the same package.
+- `compare-open`: the Compare Scans screen opens from the sidebar or with ⇧⌘D, on the platform of the newest scan, and preselects the newest scan plus the previous scan of the same package.
 - `compare-identical`: two scans of the same APK give 0 new, 0 resolved, and all findings persisting.
 - `compare-changed`: a scan of a changed APK lists its new and resolved findings and its metadata deltas.
 - `compare-different-package`: comparing different packages shows a warning.
@@ -33,5 +33,5 @@ Preconditions:
 
 - Findings match by rule plus the set of evidence files, then fall back to the rule alone. Moving code between files shows as persisting, not as new plus resolved.
 - Preselection needs an earlier scan of the same package as the newest one. Otherwise Baseline stays empty and the screen shows "Choose two different scans".
-- Pickers list every saved scan, not only the same package. Check the package warning when comparing across apps.
+- Pickers list every saved scan of the chosen platform, not only the same package. iOS and Android scans can't be mixed. Check the package warning when comparing across apps.
 - Don't modify `TestFixtures/vulnapp-src` in place. Build changed fixtures from a copy in scratch space.

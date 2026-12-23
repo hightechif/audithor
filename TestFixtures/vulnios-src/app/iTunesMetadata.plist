@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>itemName</key>
+    <string>AudiThor iOS Fixture</string>
+    <key>softwareVersionBundleId</key>
+    <string>com.audithor.fixture.ios</string>
+    <key>bundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>bundleVersion</key>
+    <string>1</string>
+    <key>artistName</key>
+    <string>AudiThor Fixture</string>
+</dict>
+</plist>

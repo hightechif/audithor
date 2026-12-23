@@ -8,7 +8,11 @@ struct ScanProgressView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     VStack(alignment: .leading) {
-                        Text("Analysing \(run.fileName)").font(.title2.weight(.semibold))
+                        HStack(spacing: 10) {
+                            Text("Analysing \(run.fileName)").font(.title2.weight(.semibold))
+                                .lineLimit(1).truncationMode(.middle)
+                            PlatformBadge(platform: run.platform)
+                        }
                         Text(run.progress.message).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
@@ -19,7 +23,7 @@ struct ScanProgressView: View {
                     .progressViewStyle(.linear)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(PipelineStage.allCases) { stage in
+                    ForEach(PipelineStage.stages(for: run.platform)) { stage in
                         HStack(spacing: 10) {
                             Group {
                                 if run.completedStages.contains(stage) {

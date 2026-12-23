@@ -20,9 +20,29 @@ enum PrefKey {
     static let maxEvidence = "maxEvidencePerFinding"
 }
 
+/// An alert shown over the main window.
+struct AppAlert {
+    var title: String
+    var message: String
+    var offersToolSetup = false
+
+    init(title: String, message: String) {
+        self.title = title
+        self.message = message
+    }
+
+    init(scanError error: Error) {
+        let pipelineError = error as? PipelineError
+        title = pipelineError?.alertTitle ?? "The scan didn't finish"
+        message = error.localizedDescription
+        if case .missingTools = pipelineError { offersToolSetup = true }
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     struct RunState {
+        var platform: Platform
         var fileName: String
         var progress: PipelineProgress
         var completedStages: Set<PipelineStage> = []
@@ -35,7 +55,7 @@ final class AppModel: ObservableObject {
     @Published var history: [ScanSummary] = []
     @Published var selection: SidebarItem? = .newScan
     @Published var run: RunState?
-    @Published var errorMessage: String?
+    @Published var alert: AppAlert?
     @Published private(set) var scanCache: [UUID: ScanResult] = [:]
 
     let store: ScanStore
@@ -84,19 +104,28 @@ final class AppModel: ObservableObject {
         reloadHistory()
     }
 
-    // MARK: Scanning
-
-    static let acceptedTypes: [UTType] = ["apk", "xapk", "apks", "apkm"].compactMap {
-        UTType(filenameExtension: $0)
+    func scans(for platform: Platform) -> [ScanSummary] {
+        history.filter { $0.platform == platform }
     }
 
-    func chooseAndScan() {
+    // MARK: Scanning
+
+    /// Required tools missing for one platform; empty while tools are still being detected.
+    func missingTools(for platform: Platform) -> [ExternalTool] {
+        tools?.missingRequired(for: platform) ?? []
+    }
+
+    func chooseAndScan(_ platform: Platform) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = Self.acceptedTypes
+        let filter = OpenPanelFilter(platform: platform)
+        panel.delegate = filter
         panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.message = "Choose an Android package (.apk, .xapk, .apks) you are authorized to assess."
-        if panel.runModal() == .OK, let url = panel.url { startScan(url) }
+        // .xcarchive and .xcframework are folders, and macOS only treats them as files when Xcode is installed.
+        panel.canChooseDirectories = platform == .ios
+        panel.message = "Choose an \(platform.title) build (\(platform.extensionList)) you are authorized to assess."
+        panel.prompt = "Scan"
+        let response = withExtendedLifetime(filter) { panel.runModal() }
+        if response == .OK, let url = panel.url { startScan(url) }
     }
 
     func options() -> ScanOptions {
@@ -113,22 +142,26 @@ final class AppModel: ObservableObject {
 
     func startScan(_ url: URL) {
         guard run == nil else {
-            errorMessage = "A scan is already running. Cancel it before starting another."
+            alert = AppAlert(title: "A scan is already running", message: "Cancel it before starting another.")
+            return
+        }
+        guard let platform = Platform(fileExtension: url.pathExtension) else {
+            alert = AppAlert(scanError: PipelineError.unsupportedFile(url.pathExtension.lowercased()))
             return
         }
         guard let tools else {
-            errorMessage = "Still detecting installed tools — try again in a moment."
+            alert = AppAlert(title: "Still checking your tools", message: "Try again in a moment.")
             return
         }
-        if !tools.missingRequired.isEmpty {
-            errorMessage = PipelineError.missingTools(tools.missingRequired).localizedDescription
-            selection = .tools
+        let missing = tools.missingRequired(for: platform)
+        guard missing.isEmpty else {
+            alert = AppAlert(scanError: PipelineError.missingTools(missing))
             return
         }
 
         let opts = options()
         let initial = PipelineProgress(stage: .hashing, fraction: 0, message: "Starting…")
-        run = RunState(fileName: url.lastPathComponent, progress: initial, log: ["Input: \(url.path)"])
+        run = RunState(platform: platform, fileName: url.lastPathComponent, progress: initial, log: ["Input: \(url.path)"])
         selection = .newScan
 
         let pipeline = AnalysisPipeline(tools: tools, options: opts) { [self] p in
@@ -143,7 +176,7 @@ final class AppModel: ObservableObject {
             } catch is CancellationError {
                 await self.fail(nil)
             } catch {
-                await self.fail(error.localizedDescription)
+                await self.fail(AppAlert(scanError: error))
             }
         }
         run?.task = task
@@ -163,16 +196,16 @@ final class AppModel: ObservableObject {
     }
 
     private func finish(_ result: ScanResult) {
-        do { try store.save(result) } catch { errorMessage = "Could not save scan: \(error.localizedDescription)" }
+        do { try store.save(result) } catch { alert = AppAlert(title: "The scan couldn't be saved", message: error.localizedDescription) }
         scanCache[result.id] = result
         run = nil
         reloadHistory()
         selection = .scan(result.id)
     }
 
-    private func fail(_ message: String?) {
+    private func fail(_ alert: AppAlert?) {
         run = nil
-        if let message { errorMessage = message }
+        if let alert { self.alert = alert }
     }
 
     // MARK: Export
@@ -194,7 +227,37 @@ final class AppModel: ObservableObject {
             try data.write(to: url, options: .atomic)
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } catch {
-            errorMessage = "Export failed: \(error.localizedDescription)"
+            alert = AppAlert(title: "The report couldn't be exported", message: error.localizedDescription)
+        }
+    }
+}
+
+extension Platform {
+    /// "iOS build" / "Android app", for buttons and messages.
+    var inputName: String { self == .ios ? "iOS build" : "Android app" }
+
+    /// ".ipa, .xcarchive, .xcframework"
+    var extensionList: String { fileExtensions.map { "." + $0 }.joined(separator: ", ") }
+}
+
+/// Limits an open panel to one platform's inputs. Used instead of `allowedContentTypes` because
+/// the iOS folder formats have no declared type on Macs without Xcode.
+private final class OpenPanelFilter: NSObject, NSOpenSavePanelDelegate {
+    let platform: Platform
+
+    init(platform: Platform) { self.platform = platform }
+
+    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+        // Folders stay enabled so the user can browse into them.
+        url.hasDirectoryPath || Platform(fileExtension: url.pathExtension) == platform
+    }
+
+    func panel(_ sender: Any, validate url: URL) throws {
+        guard Platform(fileExtension: url.pathExtension) == platform else {
+            throw NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileReadUnsupportedScheme.rawValue, userInfo: [
+                NSLocalizedDescriptionKey: "“\(url.lastPathComponent)” isn't an \(platform.inputName)",
+                NSLocalizedRecoverySuggestionErrorKey: "Choose one of these file types: \(platform.extensionList).",
+            ])
         }
     }
 }

@@ -35,6 +35,84 @@ struct SeverityPill: View {
     }
 }
 
+extension Platform {
+    /// The platform's logo, as a symbol that scales with the font.
+    var icon: Image {
+        switch self {
+        case .ios: return Image(systemName: "apple.logo")
+        case .android: return Image("android") // custom symbol; SF Symbols has no Android logo
+        }
+    }
+
+    /// The logo's own colour; Apple's takes the colour of the text around it.
+    var iconColor: Color? { self == .android ? Color(red: 0.663, green: 0.757, blue: 0.278) : nil }
+}
+
+/// The platform's logo in its own colour.
+struct PlatformIcon: View {
+    let platform: Platform
+
+    var body: some View {
+        if let color = platform.iconColor {
+            platform.icon.foregroundStyle(color)
+        } else {
+            platform.icon
+        }
+    }
+}
+
+/// Names a platform. Only the logo has colour: the rest is kept for severity.
+struct PlatformBadge: View {
+    let platform: Platform
+
+    var body: some View {
+        Label { Text(platform.title) } icon: { PlatformIcon(platform: platform) }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(Color.secondary.opacity(0.12)))
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Platform: \(platform.title)")
+    }
+}
+
+/// A count in a circle, which widens into a capsule for longer numbers.
+struct CountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.caption2.weight(.semibold)).monospacedDigit()
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 17, minHeight: 17)
+            .background(Capsule().fill(Color.secondary.opacity(0.2)))
+            .fixedSize()
+    }
+}
+
+/// A titled card that says "None found" instead of showing nothing.
+struct DetailCard<Content: View>: View {
+    let title: String
+    var isEmpty = false
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GroupBox(title) {
+            Group {
+                if isEmpty {
+                    EmptyState("None found", systemImage: "minus.circle", style: .inline)
+                } else {
+                    content()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(4)
+        }
+    }
+}
+
 struct RiskBadge: View {
     let score: Int
     var compact = false
@@ -64,21 +142,56 @@ struct RiskGauge: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 12)
+            Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 9)
             Circle()
                 .trim(from: 0, to: CGFloat(score) / 100)
                 .stroke(AngularGradient(colors: [.green, .yellow, .orange, .red], center: .center,
                                         startAngle: .degrees(0), endAngle: .degrees(360 * Double(max(score, 1)) / 100)),
-                        style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                        style: StrokeStyle(lineWidth: 9, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
-                Text("\(score)").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                CountingText(score).font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
                 Text(ScanResult.riskLabel(for: score)).font(.caption).foregroundStyle(.secondary)
+                    .contentTransition(.identity)
             }
         }
-        .frame(width: 120, height: 120)
+        // The stroke is centred on the circle, so inset by half of it to stay inside the frame.
+        .padding(4.5)
+        // Matches the height of the report header's text column.
+        .frame(width: 92, height: 92)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Overall risk \(score) of 100, \(ScanResult.riskLabel(for: score))")
+    }
+}
+
+/// An integer that counts up or down to its new value when the change is animated.
+struct CountingText: View, Animatable {
+    private var value: Double
+    init(_ value: Int) { self.value = Double(value) }
+
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View {
+        Text("\(Int(value.rounded()))")
+    }
+}
+
+private struct ChartAnimation<V: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let value: V
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : .smooth(duration: 0.6), value: value)
+    }
+}
+
+extension View {
+    /// Animates dashboard changes tied to `value`, unless Reduce Motion is on.
+    func chartAnimation<V: Equatable>(value: V) -> some View {
+        modifier(ChartAnimation(value: value))
     }
 }
 
