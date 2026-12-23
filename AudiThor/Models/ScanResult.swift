@@ -5,9 +5,9 @@ struct InputFileInfo: Codable, Hashable, Sendable {
     var fileName: String
     var fileSize: Int64
     var sha256: String
-    /// `apk`, `xapk` or `apks`.
+    /// The input's file extension, e.g. `apk`, `xapk`, `ipa` or `xcframework`.
     var containerType: String
-    /// For bundles: the APK entries found inside the container.
+    /// For containers: the APKs, or the XCFramework slices, found inside.
     var bundledAPKs: [String]
 }
 
@@ -22,8 +22,9 @@ struct ComponentInfo: Codable, Hashable, Identifiable, Sendable {
     var hasIntentFilter: Bool
 }
 
-/// Application metadata extracted from the manifest / aapt2.
+/// Application metadata extracted from the manifest / aapt2, or from Info.plist on iOS.
 struct AppInfo: Codable, Hashable, Sendable {
+    /// Android package name or iOS bundle identifier.
     var packageName: String = "unknown"
     var appLabel: String?
     var versionName: String?
@@ -31,6 +32,7 @@ struct AppInfo: Codable, Hashable, Sendable {
     var minSdk: Int?
     var targetSdk: Int?
     var compileSdk: Int?
+    /// Android permissions, or the iOS `NS…UsageDescription` keys.
     var permissions: [String] = []
     var customPermissions: [String: String] = [:] // name -> protectionLevel
     var components: [ComponentInfo] = []
@@ -52,12 +54,12 @@ struct SignatureInfo: Codable, Hashable, Sendable {
     var schemes: [String: Bool] = [:] // "v1" -> true
     var certificates: [SignerCertificate] = []
     var rawOutput: String?
-    var source: String = "none" // apksigner / keytool / none
+    var source: String = "none" // apksigner / keytool / codesign / none
 }
 
-/// A third-party library detected in the APK.
+/// A third-party library detected in the app.
 struct DetectedLibrary: Codable, Hashable, Identifiable, Sendable {
-    /// Maven-style coordinate when known (`group:artifact`), otherwise a display name.
+    /// Maven-style coordinate when known (`group:artifact`), `ios:<module>` on iOS, otherwise a display name.
     var coordinate: String
     var displayName: String
     var version: String?
@@ -76,7 +78,7 @@ struct ToolVersion: Codable, Hashable, Sendable {
 
 /// The complete result of one scan. Persisted as JSON in SQLite and exported verbatim.
 struct ScanResult: Codable, Hashable, Identifiable, Sendable {
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     var schemaVersion: Int = ScanResult.schemaVersion
     var id: UUID
@@ -91,6 +93,12 @@ struct ScanResult: Codable, Hashable, Identifiable, Sendable {
     var warnings: [String]
     var cveMode: String
     var riskScore: Int
+    /// Missing in reports written before schema version 2, which are all Android.
+    var platform: Platform? = nil
+    var ios: IOSInfo? = nil
+
+    /// The platform, with the default for old scans applied.
+    var targetPlatform: Platform { platform ?? .android }
 
     var counts: [Severity: Int] {
         var c: [Severity: Int] = [:]
@@ -140,4 +148,6 @@ struct ScanSummary: Identifiable, Hashable, Sendable {
     var sha256: String
     var riskScore: Int
     var findingCount: Int
+
+    var platform: Platform { Platform(fileName: fileName) }
 }

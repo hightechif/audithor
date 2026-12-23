@@ -18,6 +18,9 @@ struct ScanDiff: Sendable {
 
     var addedPermissions: [String] = []
     var removedPermissions: [String] = []
+    /// iOS entitlement keys. A changed value counts as a metadata change instead.
+    var addedEntitlements: [String] = []
+    var removedEntitlements: [String] = []
     var addedLibraries: [DetectedLibrary] = []
     var removedLibraries: [DetectedLibrary] = []
     var changedLibraries: [(name: String, from: String?, to: String?)] = []
@@ -64,6 +67,10 @@ struct ScanDiff: Sendable {
         addedPermissions = p1.subtracting(p0).sorted()
         removedPermissions = p0.subtracting(p1).sorted()
 
+        let e0 = baseline.ios?.entitlements ?? [:], e1 = comparison.ios?.entitlements ?? [:]
+        addedEntitlements = e1.keys.filter { e0[$0] == nil }.sorted()
+        removedEntitlements = e0.keys.filter { e1[$0] == nil }.sorted()
+
         let l0 = Dictionary(baseline.libraries.map { ($0.coordinate, $0) }, uniquingKeysWith: { a, _ in a })
         let l1 = Dictionary(comparison.libraries.map { ($0.coordinate, $0) }, uniquingKeysWith: { a, _ in a })
         addedLibraries = l1.keys.filter { l0[$0] == nil }.sorted().compactMap { l1[$0] }
@@ -77,11 +84,19 @@ struct ScanDiff: Sendable {
             let x = a ?? "—", y = b ?? "—"
             if x != y { metadataChanges.append((field, x, y)) }
         }
-        add("Package", baseline.app.packageName, comparison.app.packageName)
-        add("Version name", baseline.app.versionName, comparison.app.versionName)
-        add("Version code", baseline.app.versionCode, comparison.app.versionCode)
-        add("minSdk", baseline.app.minSdk.map(String.init), comparison.app.minSdk.map(String.init))
-        add("targetSdk", baseline.app.targetSdk.map(String.init), comparison.app.targetSdk.map(String.init))
+        let isIOS = baseline.targetPlatform == .ios && comparison.targetPlatform == .ios
+        add(isIOS ? "Bundle ID" : "Package", baseline.app.packageName, comparison.app.packageName)
+        add(isIOS ? "Version" : "Version name", baseline.app.versionName, comparison.app.versionName)
+        add(isIOS ? "Build" : "Version code", baseline.app.versionCode, comparison.app.versionCode)
+        if isIOS {
+            add("Minimum iOS", baseline.ios?.minimumOS, comparison.ios?.minimumOS)
+            add("Built with SDK", baseline.ios?.sdkVersion, comparison.ios?.sdkVersion)
+            add("URL schemes", baseline.ios?.urlSchemes.joined(separator: ", "), comparison.ios?.urlSchemes.joined(separator: ", "))
+            for key in e0.keys.filter({ e1[$0] != nil }).sorted() { add(key, e0[key], e1[key]) }
+        } else {
+            add("minSdk", baseline.app.minSdk.map(String.init), comparison.app.minSdk.map(String.init))
+            add("targetSdk", baseline.app.targetSdk.map(String.init), comparison.app.targetSdk.map(String.init))
+        }
         add("Signing cert", baseline.signature.certificates.first?.sha256, comparison.signature.certificates.first?.sha256)
         add("Risk score", String(baseline.riskScore), String(comparison.riskScore))
     }

@@ -1,6 +1,6 @@
-# Scan an APK
+# Scan an app
 
-A user gives AudiThor an `.apk`, `.xapk`, `.apks` or `.apkm` and gets a severity-ranked list of MASVS findings with a risk score. The input file is never modified. In CI, the exit code reports whether findings reached a chosen severity.
+A user gives AudiThor an Android app (`.apk`, `.xapk`, `.apks`, `.apkm`) or an iOS build (`.ipa`, `.xcarchive`, `.xcframework`) and gets a severity-ranked list of MASVS findings with a risk score. The input file is never modified. In CI, the exit code reports whether findings reached a chosen severity.
 
 ## Sub-features
 
@@ -9,13 +9,15 @@ A user gives AudiThor an `.apk`, `.xapk`, `.apks` or `.apkm` and gets a severity
 - `scan-fail-on`: `--fail-on <severity>` exits 2 when a finding is at or above that severity, and 0 otherwise.
 - `scan-readonly`: the input APK's SHA-256 and mtime are unchanged after a scan.
 - `scan-no-jadx`: `--no-jadx` still produces findings (code checks fall back to smali).
+- `scan-ios`: the iOS fixtures yield their expected rule IDs, and the IPA matches the archive.
+- `scan-appstore`: an encrypted App Store IPA is refused with an explanation, exit 1 and no report.
 - `scan-gui`: the New Scan screen shows the progress stages, then opens the report.
 
 ## How to get to it (user POV)
 
-- Run `AudiThor.app/Contents/MacOS/AudiThor --scan <apk> --out <file>` in a terminal.
-- In the GUI, use the `Choose File…` button on New Scan, or File › Open APK… (⌘O).
-- Drag a file onto the drop zone ("Drop zone for Android packages").
+- Run `AudiThor.app/Contents/MacOS/AudiThor --scan <file> --out <file>` in a terminal.
+- In the GUI, use a platform's `Choose File…` button on New Scan, or File › Open Android App… (⌘O) or Open iOS Build… (⇧⌘O).
+- Drag a file onto either drop zone ("Drop zone for iOS builds", "Drop zone for Android packages"). The scan follows the file's real type.
 
 ## Driving it with audithor-verify
 
@@ -30,7 +32,8 @@ Preconditions:
 - **Fail-on.** Run `$V scan TestFixtures/vulnapp.apk failon --fail-on critical`. Expect `exit=2` and `2` in `failon.exit.txt`.
 - **Read-only input.** Run `shasum -a 256 TestFixtures/vulnapp.apk` and `stat -f %m TestFixtures/vulnapp.apk` before and after a scan. Both values should be identical.
 - **No jadx.** Run `$V scan TestFixtures/vulnapp.apk nojadx --no-jadx`. Expect `exit=0`; the report's `warnings` include `Scanned … (0 Java, N smali)`.
-- **GUI scan (computer-use).** Run `$V gui-launch`, choose `New Scan`, and start a scan through File › Open APK…. This needs the user to pick the file in the Open panel, so report it as user-assisted. The progress view lists the eight stages, then the report opens with the same risk score as the CLI.
+- **iOS and App Store.** Run `Scripts/regression-check.sh --no-build`. Expect a `PASS` line for each fixture, for the App Store refusal and for masking.
+- **GUI scan (computer-use).** Run `$V gui-launch`, choose `New Scan`, and start a scan through File › Open Android App…. This needs the user to pick the file in the Open panel, so report it as user-assisted. The progress view lists the eight stages, then the report opens with the same risk score as the CLI.
 
 ## Gotchas
 

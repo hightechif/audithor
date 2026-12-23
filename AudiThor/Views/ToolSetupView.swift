@@ -8,27 +8,13 @@ struct ToolSetupView: View {
             || FileManager.default.isExecutableFile(atPath: "/usr/local/bin/brew")
     }
 
-    private var installScript: String {
-        guard let tools = model.tools else { return "" }
-        var cmds: [String] = []
-        let missing = ExternalTool.allCases.filter { !tools.has($0) }
-        if missing.contains(.java) || missing.contains(.keytool) { cmds.append("brew install --cask temurin") }
-        let formulae = missing.filter { $0 == .apktool || $0 == .jadx }.map(\.rawValue)
-        if !formulae.isEmpty { cmds.append("brew install \(formulae.joined(separator: " "))") }
-        if missing.contains(.aapt2) || missing.contains(.apksigner) {
-            cmds.append("brew install --cask android-commandlinetools")
-            cmds.append("sdkmanager \"build-tools;35.0.0\"")
-        }
-        return cmds.joined(separator: "\n")
-    }
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Analysis Tools").font(.title2.weight(.semibold))
-                        Text("AudiThor orchestrates proven open-source tools. It never downloads binaries on its own — install them with Homebrew, then re-check.")
+                        Text("Each platform only needs its own tools. AudiThor never downloads anything: install what's missing, then re-check.")
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -40,61 +26,128 @@ struct ToolSetupView: View {
                     .disabled(model.isDetectingTools)
                 }
 
-                if !brewInstalled {
-                    GroupBox {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label("Homebrew not found", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                            Text("Install Homebrew first by following the instructions at brew.sh, then run the commands below in Terminal.")
-                                .font(.callout)
-                            Link("Open brew.sh", destination: URL(string: "https://brew.sh")!)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-
                 if let tools = model.tools {
-                    VStack(spacing: 0) {
-                        ForEach(ExternalTool.allCases) { tool in
-                            ToolRow(status: tools.statuses[tool] ?? ToolStatus(tool: tool))
-                            Divider()
-                        }
+                    ForEach(Platform.allCases) { p in
+                        ToolGroup(title: p.title, platform: p,
+                                  tools: ExternalTool.allCases.filter { $0.platforms == [p] },
+                                  environment: tools, readyText: "Ready to scan",
+                                  needsHomebrew: p == .android && !brewInstalled)
                     }
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.06)))
+                    ToolGroup(title: "Shared", platform: nil,
+                              tools: ExternalTool.allCases.filter { $0.platforms.count > 1 },
+                              environment: tools, readyText: "Ready", needsHomebrew: false)
 
-                    if !installScript.isEmpty {
-                        GroupBox("Install missing tools (run in Terminal)") {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(installScript)
-                                    .font(.system(.body, design: .monospaced))
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(10)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.06)))
-                                HStack {
-                                    CopyButton(text: installScript, label: "Copy commands")
-                                    Spacer()
-                                    Text("`sdkmanager` is installed by android-commandlinetools; accept the SDK licences when prompted.")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    } else {
-                        Label("All tools are installed.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    }
-
-                    GroupBox("Search paths") {
+                    DisclosureGroup("Search paths") {
                         Text(tools.searchPaths.joined(separator: "\n"))
                             .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 6)
                     }
                 } else {
-                    ProgressView("Detecting tools…")
+                    ProgressView("Detecting tools…").frame(maxWidth: .infinity).padding(40)
                 }
             }
             .padding(24)
             .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle("Tool Setup")
+    }
+}
+
+/// One platform's tools, with its own status and install commands.
+private struct ToolGroup: View {
+    let title: String
+    /// Nil for tools both platforms use.
+    let platform: Platform?
+    let tools: [ExternalTool]
+    let environment: ToolEnvironment
+    let readyText: String
+    let needsHomebrew: Bool
+
+    private var missing: [ExternalTool] { tools.filter { !environment.has($0) } }
+    private var missingRequired: [ExternalTool] { missing.filter(\.isRequired) }
+
+    private var status: (text: String, symbol: String, color: Color) {
+        if !missingRequired.isEmpty {
+            return ("\(missingRequired.count) required missing", "xmark.octagon.fill", .red)
+        }
+        if !missing.isEmpty { return ("\(readyText) · \(missing.count) optional missing", "checkmark.circle", .green) }
+        return (readyText, "checkmark.circle.fill", .green)
+    }
+
+    private var installScript: String {
+        var cmds: [String] = []
+        if missing.contains(where: \.isDeveloperTool) { cmds.append("xcode-select --install") }
+        if missing.contains(.java) || missing.contains(.keytool) { cmds.append("brew install --cask temurin") }
+        let formulae = missing.filter { $0 == .apktool || $0 == .jadx }.map(\.rawValue)
+        if !formulae.isEmpty { cmds.append("brew install \(formulae.joined(separator: " "))") }
+        if missing.contains(.aapt2) || missing.contains(.apksigner) {
+            cmds.append("brew install --cask android-commandlinetools")
+            cmds.append("sdkmanager \"build-tools;35.0.0\"")
+        }
+        return cmds.joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label {
+                    Text(title)
+                } icon: {
+                    if let platform { PlatformIcon(platform: platform) } else { Image(systemName: "square.on.square") }
+                }
+                .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Label {
+                    Text(status.text)
+                } icon: {
+                    Image(systemName: status.symbol).foregroundStyle(status.color)
+                }
+                .font(.callout)
+            }
+
+            VStack(spacing: 0) {
+                ForEach(tools) { tool in
+                    if tool != tools.first { Divider().padding(.leading, 44) }
+                    ToolRow(status: environment.statuses[tool] ?? ToolStatus(tool: tool))
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.06)))
+
+            if !installScript.isEmpty { install }
+        }
+    }
+
+    private var install: some View {
+        GroupBox("Install missing tools (run in Terminal)") {
+            VStack(alignment: .leading, spacing: 8) {
+                if needsHomebrew {
+                    HStack {
+                        Label("These commands need Homebrew, which isn't installed.", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                        Link("Open brew.sh", destination: URL(string: "https://brew.sh")!)
+                    }
+                    .font(.callout)
+                }
+                Text(installScript)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.10)))
+                HStack {
+                    CopyButton(text: installScript, label: "Copy commands")
+                    Spacer()
+                    if installScript.contains("sdkmanager") {
+                        Text("`sdkmanager` is installed by android-commandlinetools; accept the SDK licences when prompted.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(4)
+        }
     }
 }
 
@@ -121,6 +174,7 @@ struct ToolRow: View {
                 Text(status.tool.purpose).font(.callout).foregroundStyle(.secondary)
                 if let p = status.path {
                     Text(p.path).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
+                        .lineLimit(1).truncationMode(.middle).help(p.path)
                 } else {
                     Text(status.tool.installHint).font(.caption.monospaced()).textSelection(.enabled)
                 }

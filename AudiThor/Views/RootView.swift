@@ -15,11 +15,17 @@ struct RootView: View {
             AuthorizedUseView { acceptedNotice = true }
                 .interactiveDismissDisabled()
         }
-        .alert("AudiThor", isPresented: Binding(get: { model.errorMessage != nil },
-                                                set: { if !$0 { model.errorMessage = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(model.errorMessage ?? "")
+        .alert(model.alert?.title ?? "", isPresented: Binding(get: { model.alert != nil },
+                                                              set: { if !$0 { model.alert = nil } }),
+               presenting: model.alert) { alert in
+            if alert.offersToolSetup {
+                Button("Open Tool Setup") { model.selection = .tools }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: { alert in
+            Text(alert.message)
         }
     }
 
@@ -35,8 +41,9 @@ struct RootView: View {
             if let scan = model.scan(id) {
                 ReportView(scan: scan).id(id)
             } else {
-                ContentUnavailable(title: "Scan not found", systemImage: "questionmark.folder",
-                                   message: "The scan may have been deleted.")
+                EmptyState("Scan not found", systemImage: "questionmark.folder",
+                           message: "It may have been deleted.",
+                           action: .init("New Scan") { model.selection = .newScan })
             }
         }
     }
@@ -44,6 +51,8 @@ struct RootView: View {
 
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("historyExpanded.ios") private var iosExpanded = true
+    @AppStorage("historyExpanded.android") private var androidExpanded = true
 
     var body: some View {
         List(selection: $model.selection) {
@@ -54,30 +63,51 @@ struct SidebarView: View {
                 HStack {
                     Label("Tool Setup", systemImage: "wrench.and.screwdriver")
                     Spacer()
-                    if let tools = model.tools, !tools.missingRequired.isEmpty {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    // Names the platform, so a missing Android tool never reads as a problem with iOS scans.
+                    ForEach(Platform.allCases.filter { !model.missingTools(for: $0).isEmpty }) { p in
+                        p.icon.font(.caption).foregroundStyle(.orange)
+                            .help("\(p.title) scans need more tools")
+                            .accessibilityLabel("\(p.title) scans need more tools")
                     }
                 }
                 .tag(SidebarItem.tools)
             }
-            Section("History") {
-                if model.history.isEmpty {
-                    Text("No scans yet").foregroundStyle(.secondary)
-                }
-                ForEach(model.history) { s in
-                    HistoryRow(summary: s)
-                        .tag(SidebarItem.scan(s.id))
-                        .contextMenu {
-                            Button("Delete Scan", role: .destructive) { model.delete(s.id) }
-                        }
-                }
-            }
+            history(.ios, isExpanded: $iosExpanded)
+            history(.android, isExpanded: $androidExpanded)
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
             if let w = model.storeWarning {
                 Text(w).font(.caption).foregroundStyle(.orange).padding(8)
             }
+        }
+    }
+
+    private func history(_ platform: Platform, isExpanded: Binding<Bool>) -> some View {
+        let scans = model.scans(for: platform)
+        return Section(isExpanded: isExpanded) {
+            if scans.isEmpty {
+                EmptyState("No \(platform.title) scans yet", systemImage: "tray", style: .compact,
+                           action: .init("Scan an \(platform.inputName)", isEnabled: model.run == nil && model.tools != nil) {
+                               model.chooseAndScan(platform)
+                           })
+                    .selectionDisabled()
+            }
+            ForEach(scans) { s in
+                HistoryRow(summary: s)
+                    .tag(SidebarItem.scan(s.id))
+                    .contextMenu {
+                        Button("Delete Scan", role: .destructive) { model.delete(s.id) }
+                    }
+            }
+        } header: {
+            HStack(spacing: 5) {
+                PlatformIcon(platform: platform)
+                Text("\(platform.title) Scans")
+                CountBadge(count: scans.count)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(platform.title) scans, \(scans.count)")
         }
     }
 }
@@ -89,28 +119,11 @@ struct HistoryRow: View {
         HStack(spacing: 8) {
             RiskBadge(score: summary.riskScore, compact: true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(summary.appLabel ?? summary.packageName).lineLimit(1)
+                Text(summary.appLabel ?? summary.packageName).lineLimit(1).truncationMode(.middle)
                 Text("\(summary.versionName ?? "?") · \(summary.startedAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .padding(.vertical, 2)
-    }
-}
-
-/// Equivalent of SwiftUI's `ContentUnavailableView`, written when the app still supported macOS 13.
-struct ContentUnavailable: View {
-    var title: String
-    var systemImage: String
-    var message: String
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: systemImage).font(.system(size: 40)).foregroundStyle(.secondary)
-            Text(title).font(.title3.weight(.semibold))
-            Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

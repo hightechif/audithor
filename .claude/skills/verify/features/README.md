@@ -7,7 +7,7 @@ This directory is the maintained source for verifying AudiThor's user-facing beh
 - Build with `$V build`, where `V=.claude/skills/verify/scripts/audithor-verify`.
 - Create an isolated run with `eval "$($V new-run)"`. Every scan and GUI launch uses the run's throwaway `HOME`, which starts with no history, caches, or preferences.
 - `$V doctor` must end with `DOCTOR OK`.
-- The input is `TestFixtures/vulnapp.apk`, a deliberately insecure APK that is v1-signed with a 1024-bit SHA-1 debug certificate.
+- The Android input is `TestFixtures/vulnapp.apk`, a deliberately insecure APK that is v1-signed with a 1024-bit SHA-1 debug certificate. The iOS inputs are `VulnApp.xcarchive`, `VulnApp.ipa` (the same app), `VulnApp-appstore.ipa` (marked as encrypted) and `VulnKit.xcframework`, all in `TestFixtures/`.
 - Never drive an AudiThor instance this run did not start. `doctor` lists any others.
 
 ## Driving conventions
@@ -35,7 +35,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Scan an APK](./scan.md): headless and GUI scans, expected findings, severity counts, `--fail-on` exit codes, input left untouched.
+- [Scan an app](./scan.md): Android and iOS, headless and GUI scans, expected findings, severity counts, `--fail-on` exit codes, input left untouched.
 - [Export a report](./export.md): JSON, HTML, and PDF output from the CLI and from the report's Export menu.
-- [Scan history and report view](./history-report.md): saving scans, the History sidebar, the dashboard, findings filters, the detail pane, and deleting scans.
+- [Scan history and report view](./history-report.md): saving scans, the iOS and Android sidebar sections, the dashboard, findings filters, the detail pane, and deleting scans.
 - [Compare scans](./compare.md): diffing two saved scans (new, resolved, persisting findings, and permission/SDK/metadata changes).

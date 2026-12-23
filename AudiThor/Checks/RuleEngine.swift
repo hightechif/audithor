@@ -145,10 +145,11 @@ final class RuleEngine: @unchecked Sendable {
             entry.count += ruleHits.count
             if !file.isThirdParty { entry.thirdPartyOnly = false }
             for h in ruleHits where entry.evidence.count < maxEvidence {
-                var snippet = h.snippet.trimmingCharacters(in: .whitespaces)
-                if snippet.count > 240 { snippet = String(snippet.prefix(240)) + "…" }
+                // Mask before shortening, so a secret cut in half is still recognised.
+                var snippet = CodeRules.maskKnownSecrets(h.snippet.trimmingCharacters(in: .whitespaces))
                 if rule.masksSecrets { snippet = Self.maskQuotedSecrets(snippet) }
-                entry.evidence.append(Evidence(file: file.relativePath, line: h.line, snippet: snippet))
+                if snippet.count > 240 { snippet = String(snippet.prefix(240)) + "…" }
+                entry.evidence.append(Evidence(file: file.relativePath, line: file.hasLineNumbers ? h.line : nil, snippet: snippet))
             }
             hits[rule.id] = entry
         }

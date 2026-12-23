@@ -30,10 +30,9 @@ enum ReportExporter {
         for s in Severity.allCases { counts[s.rawValue] = scan.counts[s] ?? 0 }
         var cats: [String: Int] = [:]
         for f in scan.findings { cats[f.category.rawValue, default: 0] += 1 }
-        let env = Envelope(scan: ScanResult(
-            id: scan.id, startedAt: scan.startedAt, durationSeconds: scan.durationSeconds, input: scan.input,
-            app: scan.app, signature: scan.signature, libraries: scan.libraries, findings: scan.sortedFindings,
-            tools: scan.tools, warnings: scan.warnings, cveMode: scan.cveMode, riskScore: scan.riskScore),
+        var sorted = scan
+        sorted.findings = scan.sortedFindings
+        let env = Envelope(scan: sorted,
             summary: .init(riskScore: scan.riskScore, riskLabel: ScanResult.riskLabel(for: scan.riskScore),
                            counts: counts, masvsCategories: cats))
         let enc = JSONEncoder()
@@ -93,13 +92,22 @@ enum ReportExporter {
         let schemes = scan.signature.schemes.keys.sorted().map { "\($0): \(scan.signature.schemes[$0]! ? "✓" : "✗")" }.joined(separator: "  ")
         // AppKit's HTML importer (used for PDF) ignores grid/flex and Core Text skips text tables,
         // so the print variant uses plain inline lines.
+        let ios = scan.ios
+        let osRow: (String, String) = ios.map {
+            ("iOS", "minimum \(e($0.minimumOS ?? "—")) · built with SDK \(e($0.sdkVersion ?? "—"))\($0.analysedSlice.map { " · \(e($0))" } ?? "")")
+        } ?? ("SDK", "min \(scan.app.minSdk.map(String.init) ?? "—") · target \(scan.app.targetSdk.map(String.init) ?? "—")")
+        let signatureText: String = ios == nil ? e(schemes)
+            : scan.signature.source == "none" ? "Not signed"
+            : scan.signature.verified == true ? "Verified by codesign"
+            : scan.signature.verified == false ? "Verification failed" : "Signed, not verified on this Mac"
         let metaRows: [(String, String)] = [
-            ("Package", "<code>\(e(scan.app.packageName))</code>"),
+            ("Platform", scan.targetPlatform.title),
+            (ios == nil ? "Package" : "Bundle ID", "<code>\(e(scan.app.packageName))</code>"),
             ("Version", "\(e(scan.app.versionName ?? "—")) (\(e(scan.app.versionCode ?? "—")))"),
-            ("SDK", "min \(scan.app.minSdk.map(String.init) ?? "—") · target \(scan.app.targetSdk.map(String.init) ?? "—")"),
+            osRow,
             ("File", "\(e(scan.input.fileName)) · \(ByteCountFormatter.string(fromByteCount: scan.input.fileSize, countStyle: .file))"),
             ("SHA-256", "<code>\(e(scan.input.sha256))</code>"),
-            ("Signature", "\(e(schemes))")
+            ("Signature", signatureText)
         ]
         let metaBlock = forPrint
             ? "<p>" + metaRows.map { "<span class=\"muted\">\($0.0):</span> \($0.1)" }.joined(separator: "<br>") + "</p>"
@@ -107,6 +115,19 @@ enum ReportExporter {
         let tilesBlock = forPrint
             ? "<p>" + Severity.allCases.map { "<b style=\"color:\(sevColor[$0]!)\">\($0.title) \(counts[$0] ?? 0)</b>" }.joined(separator: " &nbsp;·&nbsp; ") + "</p>"
             : "<table class=\"tiles\"><tr>\(tiles)</tr></table>"
+        // Plain lines rather than tables, so these sections also appear in the PDF.
+        func lines(_ title: String, _ items: [String]) -> String {
+            items.isEmpty ? "" : "<h2>\(title) (\(items.count))</h2><p>\(items.joined(separator: "<br>"))</p>"
+        }
+        let iosBlock = ios.map { i in
+            lines("Binaries", i.binaries.map { b in
+                let flags: [(String, Bool?)] = [("PIE", b.pie), ("stack canary", b.stackCanary), ("ARC", b.arc)]
+                let text = flags.compactMap { name, on in on.map { "\(name) \($0 ? "✓" : "✗")" } }.joined(separator: " · ")
+                return "<code>\(e(b.path))</code> <span class=\"muted\">\(e(b.architectures.joined(separator: ", ")))\(text.isEmpty ? "" : " · " + text)</span>"
+            })
+            + lines("Extensions", i.extensions.map { "\(e($0.name)) <code>\(e($0.bundleIdentifier))</code> <span class=\"muted\">\(e($0.kind))</span>" })
+            + lines("Entitlements", i.entitlements.keys.sorted().map { "<code>\(e($0))</code> \(e(i.entitlements[$0]))" })
+        } ?? ""
         let warnings = scan.warnings.map { "<li>\(e($0))</li>" }.joined()
 
         return """
@@ -144,6 +165,7 @@ enum ReportExporter {
         \(tilesBlock)
         <h2>Findings (\(scan.findings.count))</h2>
         \(rows)
+        \(iosBlock)
         <h2>Signing certificates</h2>
         <table><tr><th>Subject</th><th>Signature alg.</th><th>Key</th><th>Validity</th></tr>\(certs)</table>
         <h2>Third-party SDKs (\(scan.libraries.count))</h2>

@@ -35,6 +35,84 @@ struct SeverityPill: View {
     }
 }
 
+extension Platform {
+    /// The platform's logo, as a symbol that scales with the font.
+    var icon: Image {
+        switch self {
+        case .ios: return Image(systemName: "apple.logo")
+        case .android: return Image("android") // custom symbol; SF Symbols has no Android logo
+        }
+    }
+
+    /// The logo's own colour; Apple's takes the colour of the text around it.
+    var iconColor: Color? { self == .android ? Color(red: 0.663, green: 0.757, blue: 0.278) : nil }
+}
+
+/// The platform's logo in its own colour.
+struct PlatformIcon: View {
+    let platform: Platform
+
+    var body: some View {
+        if let color = platform.iconColor {
+            platform.icon.foregroundStyle(color)
+        } else {
+            platform.icon
+        }
+    }
+}
+
+/// Names a platform. Only the logo has colour: the rest is kept for severity.
+struct PlatformBadge: View {
+    let platform: Platform
+
+    var body: some View {
+        Label { Text(platform.title) } icon: { PlatformIcon(platform: platform) }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(Color.secondary.opacity(0.12)))
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Platform: \(platform.title)")
+    }
+}
+
+/// A count in a circle, which widens into a capsule for longer numbers.
+struct CountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.caption2.weight(.semibold)).monospacedDigit()
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 17, minHeight: 17)
+            .background(Capsule().fill(Color.secondary.opacity(0.2)))
+            .fixedSize()
+    }
+}
+
+/// A titled card that says "None found" instead of showing nothing.
+struct DetailCard<Content: View>: View {
+    let title: String
+    var isEmpty = false
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GroupBox(title) {
+            Group {
+                if isEmpty {
+                    EmptyState("None found", systemImage: "minus.circle", style: .inline)
+                } else {
+                    content()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(4)
+        }
+    }
+}
+
 struct RiskBadge: View {
     let score: Int
     var compact = false

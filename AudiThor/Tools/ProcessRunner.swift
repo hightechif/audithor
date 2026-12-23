@@ -76,8 +76,9 @@ enum ProcessRunner {
         try? errHandle.close()
         try Task.checkCancellation()
 
-        let stdout = (try? String(contentsOf: outURL, encoding: .utf8)) ?? ""
-        let stderr = (try? String(contentsOf: errURL, encoding: .utf8)) ?? ""
+        // Lossy: `strings` output can contain invalid UTF-8.
+        let stdout = (try? Data(contentsOf: outURL)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let stderr = (try? Data(contentsOf: errURL)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         if process.terminationReason == .uncaughtSignal && exitCode == SIGTERM {
             throw ProcessRunnerError.timedOut(label, timeout)
         }

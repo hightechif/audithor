@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 
 struct ReportView: View {
     @EnvironmentObject var model: AppModel
@@ -62,16 +61,28 @@ struct ReportView: View {
         }
     }
 
-    private var findingsPane: some View {
+    private func clearFilters() {
+        severityFilter = Set(Severity.allCases); categoryFilter = nil; search = ""
+    }
+
+    @ViewBuilder private var findingsPane: some View {
+        if scan.findings.isEmpty {
+            EmptyState("No issues found", systemImage: "checkmark.shield",
+                       message: "None of AudiThor's checks matched. Static analysis can't prove an app is secure, so test it at runtime too.",
+                       tint: .green)
+        } else {
+            findingsList
+        }
+    }
+
+    private var findingsList: some View {
         HSplitView {
             VStack(spacing: 0) {
                 HStack {
                     TextField("Filter findings, rules, CWE, files…", text: $search)
                         .textFieldStyle(.roundedBorder)
                     if severityFilter.count != Severity.allCases.count || categoryFilter != nil || !search.isEmpty {
-                        Button("Reset") {
-                            severityFilter = Set(Severity.allCases); categoryFilter = nil; search = ""
-                        }
+                        Button("Clear Filters", action: clearFilters)
                     }
                 }
                 .padding(8)
@@ -81,22 +92,24 @@ struct ReportView: View {
                 .listStyle(.inset)
                 .overlay {
                     if filtered.isEmpty {
-                        Text(scan.findings.isEmpty ? "No findings" : "No findings match the filters")
-                            .foregroundStyle(.secondary)
+                        EmptyState("No findings match these filters", systemImage: "line.3.horizontal.decrease.circle",
+                                   action: .init("Clear Filters", perform: clearFilters))
                     }
                 }
             }
-            .frame(minWidth: 320, idealWidth: 420)
+            .frame(minWidth: 300, idealWidth: 420)
 
             Group {
-                if let f = scan.findings.first(where: { $0.id == selectedID }) {
+                if let f = filtered.first(where: { $0.id == selectedID }) {
                     FindingDetailView(finding: f)
+                } else if filtered.isEmpty {
+                    Color.clear // the list already explains why there is nothing to select
                 } else {
-                    ContentUnavailable(title: "Select a finding", systemImage: "list.bullet.rectangle",
-                                       message: "Details, evidence and remediation appear here.")
+                    EmptyState("Select a finding", systemImage: "list.bullet.rectangle",
+                               message: "Details, evidence and remediation appear here.")
                 }
             }
-            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear { if selectedID == nil { selectedID = filtered.first?.id } }
     }
@@ -105,18 +118,30 @@ struct ReportView: View {
 struct ReportHeader: View {
     let scan: ScanResult
 
+    private var systemVersions: String {
+        if let ios = scan.ios {
+            let sdk = ios.sdkVersion.map { " · SDK \($0)" } ?? ""
+            return "iOS \(ios.minimumOS ?? "?") or later\(sdk)"
+        }
+        return "minSdk \(scan.app.minSdk.map(String.init) ?? "?") · targetSdk \(scan.app.targetSdk.map(String.init) ?? "?")"
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(scan.displayName).font(.title.weight(.semibold))
+                HStack(spacing: 10) {
+                    Text(scan.displayName).font(.title.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    PlatformBadge(platform: scan.targetPlatform)
+                }
                 Text(scan.app.packageName).font(.body.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    .lineLimit(1).truncationMode(.middle).help(scan.app.packageName)
                 HStack(spacing: 12) {
                     Text("v\(scan.app.versionName ?? "?") (\(scan.app.versionCode ?? "?"))")
-                    Text("minSdk \(scan.app.minSdk.map(String.init) ?? "?") · targetSdk \(scan.app.targetSdk.map(String.init) ?? "?")")
+                    Text(systemVersions)
                     Text(ByteCountFormatter.string(fromByteCount: scan.input.fileSize, countStyle: .file))
                     Text(scan.startedAt.formatted(date: .abbreviated, time: .shortened))
                 }
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 6) {
                     Text("SHA-256").font(.caption).foregroundStyle(.secondary)
                     Text(scan.input.sha256).font(.caption.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
@@ -134,68 +159,109 @@ struct DashboardView: View {
     @Binding var severityFilter: Set<Severity>
     @Binding var categoryFilter: MASVSCategory?
 
-    var categoryCounts: [(MASVSCategory, Severity, Int)] {
-        var out: [(MASVSCategory, Severity, Int)] = []
-        for c in MASVSCategory.allCases {
-            for s in Severity.allCases {
-                let n = scan.findings.filter { $0.category == c && $0.severity == s }.count
-                if n > 0 { out.append((c, s, n)) }
-            }
+    /// Findings per MASVS area and severity; areas without findings are left out.
+    private var areas: [(category: MASVSCategory, counts: [(severity: Severity, count: Int)], total: Int)] {
+        MASVSCategory.allCases.compactMap { c in
+            let found = scan.findings.filter { $0.category == c }
+            guard !found.isEmpty else { return nil }
+            let counts = Severity.allCases.map { s in (severity: s, count: found.filter { $0.severity == s }.count) }
+            return (c, counts.filter { $0.count > 0 }, found.count)
         }
-        return out
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 24) {
-            RiskGauge(score: scan.riskScore)
-            HStack(spacing: 10) {
-                ForEach(Severity.allCases) { s in
-                    let n = scan.counts[s] ?? 0
-                    let active = severityFilter.contains(s)
-                    Button {
-                        // Click: show only this severity; click again: show all.
-                        severityFilter = (severityFilter == [s]) ? Set(Severity.allCases) : [s]
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text("\(n)").font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
-                            Text(s.title).font(.caption).foregroundStyle(.secondary)
-                        }
-                        .frame(width: 74, height: 62)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(s.color.opacity(active ? 0.16 : 0.04)))
-                        .overlay(alignment: .top) {
-                            RoundedRectangle(cornerRadius: 2).fill(s.color).frame(height: 3).padding(.horizontal, 8)
-                        }
+        // The chart is dropped when the window is too narrow; the tiles carry the same totals.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 20) {
+                RiskGauge(score: scan.riskScore)
+                tiles
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Findings by area").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        categoryMenu
                     }
-                    .buttonStyle(.plain)
-                    .opacity(active ? 1 : 0.5)
-                    .help("Show only \(s.title) findings")
-                    .accessibilityLabel("\(n) \(s.title) findings")
+                    chart
                 }
+                .frame(minWidth: 230, idealWidth: 230, maxWidth: 400)
             }
-            Chart {
-                ForEach(Array(categoryCounts.enumerated()), id: \.offset) { _, item in
-                    BarMark(x: .value("Findings", item.2), y: .value("Category", item.0.shortTitle))
-                        .foregroundStyle(by: .value("Severity", item.1.title))
+            HStack(spacing: 20) {
+                RiskGauge(score: scan.riskScore)
+                VStack(alignment: .leading, spacing: 10) {
+                    tiles
+                    categoryMenu
                 }
-            }
-            .chartForegroundStyleScale(domain: Severity.allCases.map(\.title), range: Severity.allCases.map(\.color))
-            .chartLegend(.hidden)
-            .frame(minWidth: 220, maxWidth: 360, minHeight: 90, maxHeight: 120)
-            .overlay(alignment: .topTrailing) {
-                Menu {
-                    Button("All categories") { categoryFilter = nil }
-                    Divider()
-                    ForEach(MASVSCategory.allCases) { c in
-                        Button(c.rawValue) { categoryFilter = c }
-                    }
-                } label: {
-                    Text(categoryFilter?.rawValue ?? "All MASVS").font(.caption)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
             }
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
+    }
+
+    private var tiles: some View {
+        HStack(spacing: 10) {
+            ForEach(Severity.allCases) { s in
+                let n = scan.counts[s] ?? 0
+                let active = severityFilter.contains(s)
+                Button {
+                    // Click: show only this severity; click again: show all.
+                    severityFilter = (severityFilter == [s]) ? Set(Severity.allCases) : [s]
+                } label: {
+                    VStack(spacing: 2) {
+                        Text("\(n)").font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text(s.title).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(minWidth: 58, idealWidth: 58, maxWidth: 74, minHeight: 62, maxHeight: 62)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(s.color.opacity(active ? 0.16 : 0.04)))
+                    .overlay(alignment: .top) {
+                        RoundedRectangle(cornerRadius: 2).fill(s.color).frame(height: 3).padding(.horizontal, 8)
+                    }
+                }
+                .buttonStyle(.plain)
+                .opacity(active ? 1 : 0.5)
+                .help("Show only \(s.title) findings")
+                .accessibilityLabel("\(n) \(s.title) findings")
+            }
+        }
+    }
+
+    private var chart: some View {
+        let areas = areas
+        let longest = CGFloat(areas.map(\.total).max() ?? 1)
+        return Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
+            ForEach(areas, id: \.category) { area in
+                GridRow {
+                    Text(area.category.shortTitle).font(.caption2).foregroundStyle(.secondary)
+                        .gridColumnAlignment(.trailing)
+                    GeometryReader { g in
+                        HStack(spacing: 0) {
+                            ForEach(area.counts, id: \.severity) { item in
+                                Rectangle().fill(item.severity.color)
+                                    .frame(width: g.size.width * CGFloat(item.count) / longest)
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 2))
+                        .frame(maxHeight: .infinity)
+                    }
+                    .frame(height: 8)
+                    Text("\(area.total)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(area.category.shortTitle): " + area.counts.map { "\($0.count) \($0.severity.title)" }.joined(separator: ", "))
+            }
+        }
+    }
+
+    private var categoryMenu: some View {
+        Menu {
+            Button("All categories") { categoryFilter = nil }
+            Divider()
+            ForEach(MASVSCategory.allCases) { c in
+                Button(c.rawValue) { categoryFilter = c }
+            }
+        } label: {
+            Text(categoryFilter?.rawValue ?? "All MASVS").font(.caption)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
     }
 }
 
@@ -290,7 +356,7 @@ struct FindingDetailView: View {
     private func refRow(_ label: String, _ value: String, _ url: URL?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
-            if let url { Link(value, destination: url) } else { Text(value) }
+            if let url { Link(destination: url) { Text(value).multilineTextAlignment(.leading) } } else { Text(value) }
         }
     }
 }
