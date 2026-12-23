@@ -9,12 +9,18 @@ struct NewScanView: View {
                     HStack(alignment: .top, spacing: 20) { cards }
                     VStack(spacing: 20) { cards }
                 }
-                Label("Files are only read, never modified. All analysis runs on this Mac.", systemImage: "lock.shield")
-                    .font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth: 960)
             .padding(28)
             .frame(maxWidth: .infinity)
+        }
+        // Pinned to the bottom of the window; the cards scroll above it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Label("Files are only read, never modified. All analysis runs on this Mac.", systemImage: "lock.shield")
+                .font(.callout).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .background(.background)
         }
         .navigationTitle("New Scan")
     }

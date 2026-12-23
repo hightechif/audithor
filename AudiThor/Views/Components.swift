@@ -150,8 +150,9 @@ struct RiskGauge: View {
                         style: StrokeStyle(lineWidth: 9, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
-                Text("\(score)").font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
+                CountingText(score).font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
                 Text(ScanResult.riskLabel(for: score)).font(.caption).foregroundStyle(.secondary)
+                    .contentTransition(.identity)
             }
         }
         // The stroke is centred on the circle, so inset by half of it to stay inside the frame.
@@ -160,6 +161,37 @@ struct RiskGauge: View {
         .frame(width: 92, height: 92)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Overall risk \(score) of 100, \(ScanResult.riskLabel(for: score))")
+    }
+}
+
+/// An integer that counts up or down to its new value when the change is animated.
+struct CountingText: View, Animatable {
+    private var value: Double
+    init(_ value: Int) { self.value = Double(value) }
+
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View {
+        Text("\(Int(value.rounded()))")
+    }
+}
+
+private struct ChartAnimation<V: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let value: V
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : .smooth(duration: 0.6), value: value)
+    }
+}
+
+extension View {
+    /// Animates dashboard changes tied to `value`, unless Reduce Motion is on.
+    func chartAnimation<V: Equatable>(value: V) -> some View {
+        modifier(ChartAnimation(value: value))
     }
 }
 

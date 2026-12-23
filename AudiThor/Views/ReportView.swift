@@ -40,11 +40,20 @@ struct ReportView: View {
             .frame(maxWidth: 420)
             .padding(.vertical, 8)
 
-            switch tab {
-            case .findings: findingsPane
-            case .app: AppDetailsView(scan: scan)
-            case .notes: ScanNotesView(scan: scan)
+            Group {
+                switch tab {
+                case .findings: findingsPane
+                case .app: AppDetailsView(scan: scan)
+                case .notes: ScanNotesView(scan: scan)
+                }
             }
+            // Scroll positions and other view state don't carry over to another scan.
+            .id(scan.id)
+        }
+        .onChange(of: scan.id) {
+            clearFilters()
+            tab = .findings
+            selectedID = scan.sortedFindings.first?.id
         }
         .navigationTitle(scan.displayName)
         .toolbar {
@@ -117,6 +126,8 @@ struct ReportView: View {
 
 struct ReportHeader: View {
     let scan: ScanResult
+    /// False until the first frame, so the gauge sweeps up from zero.
+    @State private var appeared = false
 
     private var systemVersions: String {
         if let ios = scan.ios {
@@ -128,7 +139,9 @@ struct ReportHeader: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            RiskGauge(score: scan.riskScore)
+            RiskGauge(score: appeared ? scan.riskScore : 0)
+                .chartAnimation(value: scan.id)
+                .chartAnimation(value: appeared)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Text(scan.displayName).font(.title.weight(.semibold)).lineLimit(1).truncationMode(.middle)
@@ -152,6 +165,7 @@ struct ReportHeader: View {
             Spacer()
         }
         .padding(.horizontal, 20).padding(.top, 16)
+        .onAppear { appeared = true }
     }
 }
 
@@ -159,6 +173,10 @@ struct DashboardView: View {
     let scan: ScanResult
     @Binding var severityFilter: Set<Severity>
     @Binding var categoryFilter: MASVSCategory?
+    /// False until the first frame, so counters and bars grow from zero.
+    @State private var appeared = false
+    /// The bar segment under the pointer, which gets the tooltip.
+    @State private var hovered: HoveredSegment?
 
     /// Findings per MASVS area and severity; areas without findings are left out.
     private var areas: [(category: MASVSCategory, counts: [(severity: Severity, count: Int)], total: Int)] {
@@ -166,7 +184,7 @@ struct DashboardView: View {
             let found = scan.findings.filter { $0.category == c }
             guard !found.isEmpty else { return nil }
             let counts = Severity.allCases.map { s in (severity: s, count: found.filter { $0.severity == s }.count) }
-            return (c, counts.filter { $0.count > 0 }, found.count)
+            return (c, counts, found.count)
         }
     }
 
@@ -192,19 +210,23 @@ struct DashboardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+        .chartAnimation(value: scan.id)
+        .chartAnimation(value: appeared)
+        .onAppear { appeared = true }
     }
 
     private var tiles: some View {
         HStack(spacing: 10) {
             ForEach(Severity.allCases) { s in
                 let n = scan.counts[s] ?? 0
+                let shown = appeared ? n : 0
                 let active = severityFilter.contains(s)
                 Button {
                     // Click: show only this severity; click again: show all.
                     severityFilter = (severityFilter == [s]) ? Set(Severity.allCases) : [s]
                 } label: {
                     VStack(spacing: 2) {
-                        Text("\(n)").font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                        CountingText(shown).font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
                         Text(s.title).font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(minWidth: 58, idealWidth: 58, maxWidth: 74, minHeight: 62, maxHeight: 62)
@@ -236,17 +258,53 @@ struct DashboardView: View {
                             ForEach(Array(area.counts.enumerated()).reversed(), id: \.element.severity) { i, item in
                                 let end = area.counts[...i].reduce(0) { $0 + $1.count }
                                 Capsule().fill(item.severity.color)
-                                    .frame(width: g.size.width * CGFloat(end) / longest)
+                                    .frame(width: appeared ? g.size.width * CGFloat(end) / longest : 0)
+                                    .opacity(item.count == 0 ? 0 : 1)
                             }
                         }
                         .frame(maxHeight: .infinity)
+                        // The bar is thin, so the hover target reaches a little above and below it.
+                        .contentShape(Rectangle().inset(by: -3))
+                        .onContinuousHover { phase in
+                            if case .active(let point) = phase {
+                                // Which segment's stretch of the bar holds the pointer, in findings from the left.
+                                let position = point.x / g.size.width * longest
+                                var end: CGFloat = 0
+                                let item = area.counts.first { item in
+                                    end += CGFloat(item.count)
+                                    return item.count > 0 && position < end
+                                } ?? area.counts.last { $0.count > 0 }
+                                hovered = item.map { HoveredSegment(category: area.category, severity: $0.severity) }
+                            } else if hovered?.category == area.category {
+                                hovered = nil
+                            }
+                        }
                     }
                     .frame(height: 8)
-                    Text("\(area.total)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                    .anchorPreference(key: HoveredBarKey.self, value: .bounds) {
+                        hovered?.category == area.category ? $0 : nil
+                    }
+                    CountingText(appeared ? area.total : 0).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(area.category.shortTitle): " + area.counts.map { "\($0.count) \($0.severity.title)" }.joined(separator: ", "))
+                .accessibilityLabel("\(area.category.shortTitle): " + area.counts.filter { $0.count > 0 }.map { "\($0.count) \($0.severity.title)" }.joined(separator: ", "))
             }
+        }
+        .overlayPreferenceValue(HoveredBarKey.self, alignment: .topLeading) { anchor in
+            GeometryReader { g in
+                if let anchor, let hovered, let area = areas.first(where: { $0.category == hovered.category }),
+                   let index = area.counts.firstIndex(where: { $0.severity == hovered.severity }) {
+                    let bar = g[anchor]
+                    let count = area.counts[index].count
+                    let start = area.counts[..<index].reduce(0) { $0 + $1.count }
+                    ChartTooltip(title: area.category.shortTitle, severity: hovered.severity, count: count)
+                        .fixedSize()
+                        // A zero-sized frame puts the arrow's tip just above the middle of the segment.
+                        .frame(width: 0, height: 0, alignment: .bottom)
+                        .offset(x: bar.minX + bar.width * (CGFloat(start) + CGFloat(count) / 2) / longest, y: bar.minY - 2)
+                }
+            }
+            .allowsHitTesting(false)
         }
     }
 
@@ -262,6 +320,58 @@ struct DashboardView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+    }
+}
+
+private struct HoveredSegment {
+    let category: MASVSCategory
+    let severity: Severity
+}
+
+private struct HoveredBarKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+/// A bubble with a downward arrow: the area's name, then one severity's count.
+private struct ChartTooltip: View {
+    let title: String
+    let severity: Severity
+    let count: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.caption.weight(.semibold))
+            HStack(spacing: 5) {
+                Circle().fill(severity.color).frame(width: 6, height: 6)
+                Text("\(severity.title): \(count)").font(.caption).monospacedDigit()
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .padding(.bottom, BubbleShape.arrowHeight)
+        .background {
+            BubbleShape().fill(Color(nsColor: .windowBackgroundColor))
+                .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+            BubbleShape().stroke(Color.primary.opacity(0.25), lineWidth: 1)
+        }
+    }
+}
+
+/// A rounded rectangle with an arrow at the bottom centre, drawn as one outline.
+private struct BubbleShape: Shape {
+    static let arrowHeight: CGFloat = 6
+
+    func path(in rect: CGRect) -> Path {
+        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - Self.arrowHeight)
+        var arrow = Path()
+        // Starts inside the body so the union leaves no seam.
+        arrow.move(to: CGPoint(x: rect.midX - 7, y: body.maxY - 1))
+        arrow.addLine(to: CGPoint(x: rect.midX + 7, y: body.maxY - 1))
+        arrow.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        arrow.closeSubpath()
+        return Path(roundedRect: body, cornerRadius: 7).union(arrow)
     }
 }
 

@@ -39,7 +39,7 @@ struct RootView: View {
             ToolSetupView()
         case .scan(let id):
             if let scan = model.scan(id) {
-                ReportView(scan: scan).id(id)
+                ReportView(scan: scan)
             } else {
                 EmptyState("Scan not found", systemImage: "questionmark.folder",
                            message: "It may have been deleted.",
