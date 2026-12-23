@@ -27,7 +27,7 @@ Preconditions:
 - For the GUI steps, the user has approved computer-use `request_access` for `devplaceholder.FSN7ABQK.AudiThor`.
 
 - **Save.** Run `$V scan TestFixtures/vulnapp.apk saved --save`, then `$V history`. Expect exactly one row: `com.audithor.fixture`, `1.0.0`, `riskScore` 97, `findingCount` matching `saved.json`.
-- **Isolation.** Run `stat -f %m ~/Library/Application\ Support/AudiThor/history.sqlite` before and after. The value doesn't change, because the user's real history is untouched.
+- **Isolation.** Run `stat -f %m ~/Library/Application\ Support/AudiThor/history.store` before and after. The value doesn't change, because the user's real history is untouched.
 - **Sidebar.** Run `$V gui-launch`, then `app_screenshot`. The window has no authorized-use sheet, and History shows one `AudiThor Fixture` row.
 - **Dashboard.** Click the history row. The AX labels include "Overall risk 97 of 100, Critical", "2 Critical findings", and "10 High findings".
 - **Filter.** Click the tile labelled "2 Critical findings". The list shows only `TrustManager accepts all certificates` and `Signed with the Android debug certificate`, and a `Reset` button appears. Click the tile again to restore all findings.
