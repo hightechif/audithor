@@ -98,7 +98,7 @@ struct HistoryRow: View {
     }
 }
 
-/// `ContentUnavailableView` is macOS 14+; this is a 13-compatible equivalent.
+/// Equivalent of SwiftUI's `ContentUnavailableView`, written when the app still supported macOS 13.
 struct ContentUnavailable: View {
     var title: String
     var systemImage: String

@@ -15,7 +15,7 @@ All commands go through `.claude/skills/verify/scripts/audithor-verify` (run it 
 ## Launch
 
 1. Build: `$V build`. It runs the repo's `xcodebuild … -derivedDataPath build/dd` and prints the binary path. It's ready when the output shows `** BUILD SUCCEEDED **` and `binary: …`.
-2. Create an isolated run: `eval "$($V new-run)"`. This exports `AUDITHOR_RUN_ID` and creates a throwaway home at `$TMPDIR/audithor-verify/<run>/home`. Every scan and GUI launch from this run sets `HOME` and `CFFIXED_USER_HOME` to that directory, so the scan-history DB, caches, jadx state, and preferences all start empty. The user's real `~/Library/Application Support/AudiThor/history.sqlite` is never touched, and parallel runs don't share state.
+2. Create an isolated run: `eval "$($V new-run)"`. This exports `AUDITHOR_RUN_ID` and creates a throwaway home at `$TMPDIR/audithor-verify/<run>/home`. Every scan and GUI launch from this run sets `HOME` and `CFFIXED_USER_HOME` to that directory, so the scan-history DB, caches, jadx state, and preferences all start empty. The user's real `~/Library/Application Support/AudiThor/history.store` is never touched, and parallel runs don't share state.
 3. CLI: there's no server; each `$V scan …` is one complete run of the app.
 4. GUI (only when the change is visual): `$V gui-launch`. This starts the binary directly against the run's home, with `-acceptedAuthorizedUseNotice.v1 YES` on the command line so the first-launch sheet is skipped. It's ready when it prints `GUI ready: pid …`. To show the first-launch sheet on purpose, launch the binary yourself without that argument.
 5. Teardown: `$V cleanup` (see Cleanup).

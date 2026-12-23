@@ -44,7 +44,9 @@ final class AppModel: ObservableObject {
     init() {
         do {
             store = try ScanStore()
-            storeWarning = nil
+            storeWarning = store.legacyImportError.map {
+                "Scans saved by an older version could not be imported (\($0.localizedDescription)). They were left untouched."
+            }
         } catch {
             // Fall back to an in-memory database so the app remains usable.
             store = try! ScanStore(inMemory: ())

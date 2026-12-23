@@ -47,7 +47,7 @@ struct ScanProgressView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .onChange(of: run.log.count) { n in proxy.scrollTo(n - 1, anchor: .bottom) }
+                        .onChange(of: run.log.count) { _, n in proxy.scrollTo(n - 1, anchor: .bottom) }
                     }
                     .frame(minHeight: 120)
                 }

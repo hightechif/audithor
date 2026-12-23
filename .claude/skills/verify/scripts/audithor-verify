@@ -113,9 +113,13 @@ sys.exit(1 if missing else 0)
 PY
   ;;
 history)
-  need_run; db="$(run_home)/Library/Application Support/AudiThor/history.sqlite"
+  need_run; db="$(run_home)/Library/Application Support/AudiThor/history.store"
   [ -f "$db" ] || die "no history DB in this run yet ($db) — scan with --save first"
-  sqlite3 -readonly -header -column "$db" "select id, packageName, versionName, riskScore, findingCount, startedAt from scan order by startedAt desc;"
+  sqlite3 -readonly -header -column "$db" \
+    "select substr(h,1,8)||'-'||substr(h,9,4)||'-'||substr(h,13,4)||'-'||substr(h,17,4)||'-'||substr(h,21) as id,
+       ZPACKAGENAME as packageName, ZVERSIONNAME as versionName, ZRISKSCORE as riskScore, ZFINDINGCOUNT as findingCount,
+       strftime('%Y-%m-%d %H:%M:%f', ZSTARTEDAT + 978307200, 'unixepoch') as startedAt
+     from (select *, hex(ZSCANID) as h from ZSCANRECORD) order by ZSTARTEDAT desc;"
   ;;
 gui-launch)
   need_run; pidf="$RUNS_ROOT/$RUN_ID/gui.pid"

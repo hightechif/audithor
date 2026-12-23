@@ -19,9 +19,8 @@ repackaged or re-signed. The one network feature, an OSV.dev CVE lookup, is
 
 | | |
 |---|---|
-| macOS | 13 Ventura or later |
+| macOS | 14 Sonoma or later |
 | Xcode | 27 (the project uses the new `project.xcproj` format) |
-| Swift package | [GRDB.swift](https://github.com/groue/GRDB.swift) 7.x, resolved automatically by Xcode |
 
 ### Analysis tools
 
@@ -168,7 +167,7 @@ AudiThor/
   Checks/       RuleEngine (parallel single-pass scanner), CodeRules (rule catalog),
                 ManifestChecks, NetworkConfigChecks, SignatureAnalyzer (+ APK Signing Block parser),
                 LibraryDetector, VulnerabilityMatcher, SourceIndex
-  Persistence/  ScanStore (GRDB / SQLite history)
+  Persistence/  ScanStore (SwiftData history), LegacyHistory (one-time import of the old GRDB database)
   Export/       ReportExporter (JSON, self-contained HTML, Core Text PDF)
   Views/        Root/Sidebar, NewScan (drop zone), ScanProgress, Report (dashboard, findings, detail),
                 AppDetails, Diff, ToolSetup, Settings, AuthorizedUse
@@ -187,7 +186,12 @@ TestFixtures/vulnapp-src/    its apktool source (manifest, resources, smali)
 5. **Signature**: the APK Signing Block is parsed natively, then apksigner verifies it and openssl/keytool read the certificate details.
 6. **Static checks**: a single parallel pass over the sources, resources and assets. Each file is read once and every rule runs on it.
 7. **SDK inventory**, outdated-version checks, and CVE matching if enabled.
-8. **Scoring and saving**: the risk score is computed and the scan is saved to `~/Library/Application Support/AudiThor/history.sqlite`.
+8. **Scoring and saving**: the risk score is computed and the scan is saved to `~/Library/Application Support/AudiThor/history.store`.
+
+History from versions that used GRDB (`history.sqlite`) is imported the first time the
+history is opened. The old file is then kept as `history-grdb-backup.sqlite`; *Settings › Data ›
+Clear scan history…* deletes it along with everything else, but deleting a single scan doesn't
+remove it from that backup.
 
 Work runs on background tasks and subprocesses. The UI only receives progress
 callbacks on the main actor, and cancelling a scan terminates the running tool.
@@ -213,7 +217,6 @@ build/dd/Build/Products/Debug/AudiThor.app/Contents/MacOS/AudiThor --scan TestFi
 - Pattern-based checks can produce false positives and false negatives. Treat findings as leads to verify.
 - For bundles, only the base APK is decompiled. Split APKs are listed but not analysed.
 - Obfuscated apps (R8/ProGuard) reduce the precision of namespace-based SDK detection and of the permission-usage check.
-- Xcode pinned GRDB at 7.0.0 when it first resolved. Update it with *File › Packages › Update to Latest Package Versions*.
 
 ## Legal
 

@@ -38,7 +38,13 @@ enum HeadlessCLI {
                 case "pdf": data = try await MainActor.run { try ReportExporter.pdf(result) }
                 default: data = try ReportExporter.json(result)
                 }
-                if args.contains("--save") { try ScanStore().save(result) } // also add to the app's history
+                if args.contains("--save") { // also add to the app's history
+                    let store = try ScanStore()
+                    if let e = store.legacyImportError {
+                        FileHandle.standardError.write(Data("warning: older scan history was not imported: \(e.localizedDescription)\n".utf8))
+                    }
+                    try store.save(result)
+                }
                 if let out { try data.write(to: out, options: .atomic) } else { FileHandle.standardOutput.write(data) }
                 let c = result.counts
                 FileHandle.standardError.write(Data(
